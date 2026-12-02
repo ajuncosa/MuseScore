@@ -699,9 +699,7 @@ void LyricsLayout::moveThisVerseAndOuterOnes(int verse, int lastVerse, bool abov
                 }
             }
             for (LyricsLineSegment* lyricsLineSeg : lyricsVerse.lines()) {
-                const Lyrics* yLyrics = lyricsLineSeg->ldata()->yLyrics;
-                const bool autoplacedVertically = yLyrics ? yLyrics->autoplace() : lyricsLineSeg->autoplace();
-                if (autoplacedVertically) {
+                if (isAutoplacedVertically(lyricsLineSeg)) {
                     lyricsLineSeg->move(PointF(0.0, diff));
                 }
             }
@@ -717,6 +715,16 @@ void LyricsLayout::moveThisVerseAndOuterOnes(int verse, int lastVerse, bool abov
             moveVerse(otherVerse);
         }
     }
+}
+
+bool LyricsLayout::isAutoplacedVertically(const EngravingItem* item)
+{
+    if (item->isLyricsLineSegment()) {
+        if (const Lyrics* yLyrics = toLyricsLineSegment(item)->ldata()->yLyrics) {
+            return yLyrics->autoplace();
+        }
+    }
+    return item->autoplace();
 }
 
 void LyricsLayout::addToSkyline(System* system, staff_idx_t staffIdx, LayoutContext& ctx, const LyricsVersesMap& lyricsVersesAbove,
