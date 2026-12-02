@@ -692,11 +692,18 @@ void LyricsLayout::moveThisVerseAndOuterOnes(int verse, int lastVerse, bool abov
     auto moveVerse = [&](int verse) {
         if (lyricsVerses.count(verse) > 0) {
             const LyricsVerse& lyricsVerse = lyricsVerses.at(verse);
+            // Items with autoplace off stay at their verse's default position
             for (Lyrics* lyrics : lyricsVerse.lyrics()) {
-                lyrics->move(PointF(0.0, diff));
+                if (lyrics->autoplace()) {
+                    lyrics->move(PointF(0.0, diff));
+                }
             }
             for (LyricsLineSegment* lyricsLineSeg : lyricsVerse.lines()) {
-                lyricsLineSeg->move(PointF(0.0, diff));
+                const Lyrics* yLyrics = lyricsLineSeg->ldata()->yLyrics;
+                const bool autoplacedVertically = yLyrics ? yLyrics->autoplace() : lyricsLineSeg->autoplace();
+                if (autoplacedVertically) {
+                    lyricsLineSeg->move(PointF(0.0, diff));
+                }
             }
         }
     };
