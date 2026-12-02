@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include <cfloat>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "systemlayout.h"
@@ -2638,6 +2639,9 @@ void SystemLayout::centerElementsBetweenStaves(const System* system)
         if (!gap.items.empty()) {
             centerItemsInGap(gap, system, minHorizontalClearance);
         }
+        if (!gap.unplacedItems.empty()) {
+            centerUnplacedItemsInGap(gap, system);
+        }
     }
 }
 
@@ -2701,10 +2705,12 @@ void SystemLayout::collectCenterableItems(const System* system, std::vector<Gap>
         Shape shape = shapeRelativeToStaff(item, systemX);
         shape.remove_if([](ShapeElement& shapeEl) { return shapeEl.ignoreForLayout(); });
 
+        const bool autoplaced = LyricsLayout::isAutoplacedVertically(item);
+
         // Items left out of the skyline (e.g. invisible) must not take up space in the gap
         const bool takesSpace = item->isLyricsLineSegment() ? toLyricsLineSegment(item)->lyricsAddToSkyline()
                                 : item->addToSkyline();
-        if (!takesSpace) {
+        if (autoplaced && !takesSpace) {
             shape.clear();
         }
 
@@ -2713,7 +2719,8 @@ void SystemLayout::collectCenterableItems(const System* system, std::vector<Gap>
             // Inside a gap, everything is expressed relative to its upper staff
             shape.translate(PointF(0.0, gap.yStaffDiff));
         }
-        gap.items.push_back(CenterableItem { item, std::move(shape), isLyrics, !above });
+        std::vector<CenterableItem>& gapItems = autoplaced ? gap.items : gap.unplacedItems;
+        gapItems.push_back(CenterableItem { item, std::move(shape), isLyrics, !above });
     };
 
     for (SpannerSegment* spannerSeg : system->spannerSegments()) {
@@ -3188,6 +3195,57 @@ void SystemLayout::centerItemGroup(const std::vector<const CenterableItem*>& gro
         const double itemMove = yMove + convergenceMoveFor(centerableItem, convergeDistance);
         centerableItem->item->mutldata()->moveY(itemMove);
         updateSkylineForElement(centerableItem->item, system, itemMove);
+    }
+}
+
+void SystemLayout::centerUnplacedItemsInGap(const Gap& gap, const System* system)
+{
+    /* Items with autoplace off take no part in the collision-aware centering:
+     * each one is centered on the absolute midpoint between the staves. */
+    const Measure* firstMeasure = system->firstMeasure();
+    if (!firstMeasure) {
+        return;
+    }
+    const StaffLines* upperLines = firstMeasure->staffLines(gap.upperStaffIdx);
+    const StaffLines* lowerLines = firstMeasure->staffLines(gap.lowerStaffIdx);
+    IF_ASSERT_FAILED(upperLines && lowerLines) {
+        return;
+    }
+    const double gapTop = upperLines->ldata()->bbox().bottom();
+    const double gapBottom = gap.yStaffDiff + lowerLines->ldata()->bbox().top();
+    const double gapMiddle = 0.5 * (gapTop + gapBottom);
+
+    std::unordered_map<const Lyrics*, double> lyricsMoves;
+
+    for (const CenterableItem& gapItem : gap.unplacedItems) {
+        if (!gapItem.item->isLyrics()) {
+            continue;
+        }
+        const Lyrics* lyrics = toLyrics(gapItem.item);
+        const double baseline = lyrics->yRelativeToStaff() + (gapItem.onUpperGapStaff ? 0.0 : gap.yStaffDiff);
+        const double xHeightMiddle = baseline - 0.5 * lyrics->fontMetrics().xHeight();
+        const double yMove = gapMiddle - xHeightMiddle;
+        gapItem.item->mutldata()->moveY(yMove);
+        lyricsMoves[lyrics] = yMove;
+    }
+
+    for (const CenterableItem& gapItem : gap.unplacedItems) {
+        const EngravingItem* item = gapItem.item;
+        if (item->isLyrics()) {
+            continue;
+        }
+        // Lyrics lines whose lyric was centered: move them by the same amount
+        if (item->isLyricsLineSegment()) {
+            const Lyrics* yLyrics = toLyricsLineSegment(item)->ldata()->yLyrics;
+            if (yLyrics && muse::contains(lyricsMoves, yLyrics)) {
+                gapItem.item->mutldata()->moveY(lyricsMoves.at(yLyrics));
+                continue;
+            }
+        }
+        if (gapItem.shape.empty()) {
+            continue;
+        }
+        gapItem.item->mutldata()->moveY(gapMiddle - 0.5 * (gapItem.shape.top() + gapItem.shape.bottom()));
     }
 }
 
