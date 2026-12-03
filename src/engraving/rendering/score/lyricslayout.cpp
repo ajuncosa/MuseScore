@@ -719,7 +719,7 @@ void LyricsLayout::moveThisVerseAndOuterOnes(int verse, int lastVerse, bool abov
 
 bool LyricsLayout::isAutoplacedVertically(const EngravingItem* item)
 {
-    if (item->isLyricsLineSegment()) {
+    if (item->isLyricsLineSegment() && !item->isPartialLyricsLineSegment()) {
         if (const Lyrics* yLyrics = toLyricsLineSegment(item)->ldata()->yLyrics) {
             return yLyrics->autoplace();
         }
